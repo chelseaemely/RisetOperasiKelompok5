@@ -1,0 +1,516 @@
+# ============================================================
+# SISTEM OPTIMASI PENUGASAN TEKNISI IT - LABORATORIUM KOMPUTER
+# Kelompok 5 - Riset Operasi | Google Colab — 1 cell (GRID FIXED)
+# ============================================================
+
+import numpy as np
+import random
+import math
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+import matplotlib.patches as mpatches
+import matplotlib.lines as mlines
+import base64, io, time
+from IPython.display import display, HTML, clear_output
+import ipywidgets as widgets
+
+# ============================================================
+# DATA DEFAULT
+# ============================================================
+matriks_default = [
+    [45,72,60,83,55,91,48,67,74,58],
+    [63,48,75,52,80,44,69,57,88,71],
+    [55,81,42,76,63,58,85,44,62,79],
+    [78,56,88,41,72,65,53,91,47,66],
+    [42,67,55,78,48,73,61,84,56,93],
+    [88,43,71,59,84,47,76,52,69,45],
+    [61,85,47,93,57,82,44,73,58,87],
+    [53,74,83,48,91,56,78,42,85,63],
+    [76,59,66,85,43,77,92,61,48,72],
+    [67,92,53,70,76,42,85,78,93,51]
+]
+nama_teknisi = ["Andi","Budi","Citra","Deni","Eka","Fajar","Gilang","Hani","Irwan","Joko"]
+nama_lab     = ["Lab Jaringan","Lab Pemrograman","Lab Basis Data","Lab Multimedia",
+                "Lab Sistem Operasi","Lab Mobile Dev","Lab AI & Data Science",
+                "Lab Keamanan Siber","Lab Cloud Computing","Lab IoT"]
+
+# ============================================================
+# HUNGARIAN ALGORITHM LOGIC
+# ============================================================
+def cari_line_cover(mat, n):
+    zero_pos = [(int(r),int(c)) for r,c in zip(*np.where(mat==0))]
+    cr, cc, cov = set(), set(), set()
+    while True:
+        sisa = [(r,c) for r,c in zero_pos if (r,c) not in cov]
+        if not sisa: break
+        rc, colc = {}, {}
+        for r,c in sisa:
+            rc[r]=rc.get(r,0)+1; colc[c]=colc.get(c,0)+1
+        if max(rc.values(),default=0) >= max(colc.values(),default=0):
+            b=max(rc,key=rc.get); cr.add(b)
+            for r,c in sisa:
+                if r==b: cov.add((r,c))
+        else:
+            b=max(colc,key=colc.get); cc.add(b)
+            for r,c in sisa:
+                if c==b: cov.add((r,c))
+    return cr, cc
+
+def adjust(mat, cr, cc, n):
+    ur=[r for r in range(n) if r not in cr]
+    uc=[c for c in range(n) if c not in cc]
+    mv=float(np.min(mat[np.ix_(ur,uc)]))
+    m=mat.copy()
+    m[np.ix_(ur,uc)] -= mv
+    if cr and cc: m[np.ix_(list(cr),list(cc))] += mv
+    return m, mv
+
+def assign(mat, n):
+    res, ar, ac = [], set(), set()
+    for _ in range(n):
+        best, bc = None, float('inf')
+        for r in range(n):
+            if r in ar: continue
+            nol=[c for c in range(n) if mat[r][c]==0 and c not in ac]
+            if 0<len(nol)<bc: bc=len(nol); best=(r,nol[0])
+        if best is None:
+            for r in range(n):
+                if r in ar: continue
+                for c in range(n):
+                    if c not in ac: best=(r,c); break
+                if best: break
+        if best: res.append(best); ar.add(best[0]); ac.add(best[1])
+    return res
+
+def hungarian(matrix, mode="minimasi"):
+    steps=[]
+    n=len(matrix)
+    mat=np.array(matrix,dtype=float)
+    orig=np.array(matrix,dtype=float)
+    if mode=="maksimasi":
+        mx=np.max(mat); mat=mx-mat
+        steps.append({"judul": "Persiapan: Konversi Maksimasi ke Minimasi",
+                      "keterangan": f"Setiap nilai dikurangi dari nilai maksimum matriks ({mx:.0f}).",
+                      "matriks": mat.copy()})
+    for i in range(n): mat[i]-=np.min(mat[i])
+    steps.append({"judul": "STEP 1: Pengurangan Baris (Row Reduction)",
+                  "keterangan": "Setiap elemen dikurangi nilai minimum pada barisnya masing-masing.",
+                  "matriks": mat.copy()})
+    for j in range(n): mat[:,j]-=np.min(mat[:,j])
+    steps.append({"judul": "STEP 2: Pengurangan Kolom (Column Reduction)",
+                  "keterangan": "Setiap elemen dikurangi nilai minimum pada kolomnya masing-masing.",
+                  "matriks": mat.copy()})
+    it=1
+    while True:
+        cr,cc=cari_line_cover(mat,n)
+        jg=len(cr)+len(cc)
+        steps.append({"judul": f"STEP 3 (Iterasi {it}): Line Covering",
+                      "keterangan": (f"Jumlah garis penutup nol: {jg} dari {n} yang dibutuhkan.\n"
+                                   f"Baris tertutup: {sorted([r+1 for r in cr])}\n"
+                                   f"Kolom tertutup: {sorted([c+1 for c in cc])}"),
+                      "matriks": mat.copy(),"covered_rows": list(cr),"covered_cols": list(cc)})
+        if jg>=n:
+            steps.append({"judul": "STEP 4: Kondisi Optimal Tercapai",
+                          "keterangan": f"Jumlah garis ({jg}) sudah memenuhi syarat ({n}).\nMatriks siap untuk penentuan penugasan optimal.",
+                          "matriks": mat.copy()})
+            break
+        mat,mv=adjust(mat,cr,cc,n)
+        steps.append({"judul": f"STEP 5 (Iterasi {it}): Penyesuaian Matriks",
+                      "keterangan": (f"Nilai minimum tidak tertutup: {mv:.0f}\n"
+                                   f"Dikurangi dari semua elemen tidak tertutup garis.\n"
+                                   f"Ditambahkan ke elemen yang tertutup oleh dua garis."),
+                      "matriks": mat.copy()})
+        it+=1
+    asn=assign(mat,n)
+    steps.append({"judul": "STEP 6: Penugasan Optimal",
+                  "keterangan": "Menentukan pasangan penugasan dari posisi nol pada matriks final.",
+                  "matriks": mat.copy(),"assignment": asn})
+    total=sum(orig[r][c] for r,c in asn)
+    return steps,asn,total,orig
+
+# ============================================================
+# VISUALISASI GENERATOR
+# ============================================================
+def line_cover_b64(mat, covered_rows, covered_cols, judul, n):
+    fig, ax = plt.subplots(figsize=(max(7, n*0.7), max(5, n*0.55)))
+    fig.patch.set_facecolor('#ffffff'); ax.set_facecolor('#ffffff')
+    for i in range(n):
+        for j in range(n):
+            nilai = mat[i][j]
+            if i in covered_rows and j in covered_cols:
+                warna_bg = '#2b3467'; warna_teks = '#ffffff'; fontweight = 'bold'
+            elif i in covered_rows or j in covered_cols:
+                warna_bg = '#e4e4ff'; warna_teks = '#2b3467'; fontweight = 'normal'
+            else:
+                warna_bg = '#ffffff'; warna_teks = '#2b3467'; fontweight = 'normal'
+            if nilai == 0:
+                warna_bg = '#7065f0'; warna_teks = '#ffffff'; fontweight = 'bold'
+            rect = plt.Rectangle((j, n-1-i), 1, 1, facecolor=warna_bg, edgecolor='#e4e4ff', linewidth=0.8)
+            ax.add_patch(rect)
+            ax.text(j + 0.5, n-1-i + 0.5, f"{nilai:.0f}", ha='center', va='center', color=warna_teks, fontsize=8, fontweight=fontweight)
+    for r in covered_rows:
+        y = n - 1 - r + 0.5
+        ax.plot([-0.05, n + 0.05], [y, y], color='#7065f0', linewidth=2.2, solid_capstyle='round', zorder=5)
+    for c in covered_cols:
+        x = c + 0.5
+        ax.plot([x, x], [-0.05, n + 0.05], color='#64748b', linewidth=2.2, solid_capstyle='round', zorder=5)
+    for i in range(n): ax.text(-0.3, n-1-i + 0.5, f"T{i+1}", ha='center', va='center', color='#2b3467', fontsize=8, fontweight='bold')
+    for j in range(n): ax.text(j + 0.5, n + 0.2, f"L{j+1}", ha='center', va='center', color='#2b3467', fontsize=8, fontweight='bold')
+    ax.set_xlim(-0.5, n); ax.set_ylim(-0.1, n + 0.3); ax.axis('off')
+    ax.set_title(judul, color='#2b3467', fontsize=9, fontweight='bold', pad=10)
+    plt.tight_layout()
+    buf=io.BytesIO(); fig.savefig(buf,format='png',bbox_inches='tight',dpi=95)
+    buf.seek(0); b=base64.b64encode(buf.read()).decode(); plt.close(fig); return b
+
+def heatmap_b64(orig, asn, n):
+    mask=np.zeros((n,n))
+    for r,c in asn: mask[r][c]=1
+    fig,axes=plt.subplots(1,2,figsize=(14,5))
+    fig.patch.set_facecolor('#fff')
+    for ax,cmap,title,use_mask in [(axes[0],"Purples","Matriks Waktu Perbaikan (Menit)",False),(axes[1],"YlGnBu","Penugasan Optimal",True)]:
+        ax.set_facecolor('#fff')
+        im=ax.imshow(orig,cmap=cmap,aspect="auto",alpha=1.0 if not use_mask else 0.4)
+        plt.colorbar(im,ax=ax,label="Waktu (menit)")
+        for i in range(n):
+            for j in range(n):
+                if use_mask and mask[i][j]==1:
+                    ax.add_patch(plt.Rectangle((j-.5,i-.5),1,1,lw=2.5,edgecolor="#7065f0",facecolor="#8170f7",alpha=0.6))
+                    ax.text(j,i,f"{orig[i][j]:.0f}",ha="center",va="center",fontsize=7,color="white",fontweight="bold")
+                else:
+                    w="white" if orig[i][j]>70 and not use_mask else "#475569" if use_mask else "#2b3467"
+                    ax.text(j,i,f"{orig[i][j]:.0f}",ha="center",va="center",fontsize=6,color=w,fontweight="bold")
+        ax.set_xticks(range(n)); ax.set_yticks(range(n))
+        ax.set_xticklabels([f"L{j+1}" for j in range(n)],fontsize=6)
+        ax.set_yticklabels([f"T{i+1}" for i in range(n)],fontsize=6)
+        ax.set_title(title,fontsize=10,fontweight="bold",color="#2b3467",pad=10)
+    total=sum(orig[r][c] for r,c in asn)
+    axes[1].set_title(f"Penugasan Optimal | Total: {total:.0f} menit",fontsize=10,fontweight="bold",color="#2b3467",pad=10)
+    axes[1].legend(handles=[mpatches.Patch(color="#7065f0",label="Penugasan Terpilih (Kritis)")],loc="upper right",fontsize=7,facecolor="#fff")
+    plt.suptitle("Optimasi Penugasan Teknisi IT - Laboratorium Komputer\nKelompok 5 | Riset Operasi",fontsize=11,fontweight="bold",color="#2b3467",y=1.01)
+    plt.tight_layout()
+    buf=io.BytesIO(); fig.savefig(buf,format='png',bbox_inches='tight',dpi=95)
+    buf.seek(0); b=base64.b64encode(buf.read()).decode(); plt.close(fig); return b
+
+# ============================================================
+# CSS CUSTOM DESIGN STYLE EMBEDDED
+# ============================================================
+CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap');
+.app{font-family:'Poppins',sans-serif;color:#2b3467;max-width:1100px;}
+.mheader{background:#ffffff;padding:24px 30px;border-radius:16px;text-align:left;margin-bottom:20px;box-shadow:0 4px 20px rgba(43,52,103,0.04);border-left:6px solid #7065f0;}
+.mheader h1{color:#2b3467;font-size:22px;font-weight:700;margin:0 0 4px 0;}
+.mheader p{color:#64748b;font-size:12px;margin:0;}
+.mrow{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;}
+.mc{background:#fff;border-radius:14px;padding:12px 14px;flex:1;min-width:90px;box-shadow:0 4px 15px rgba(43,52,103,.05);text-align:center;}
+.mv{font-size:22px;font-weight:700;color:#7065f0;}
+.ml{font-size:10px;color:#64748b;margin-top:2px;}
+.tabs{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;}
+.tb{background:#fff;border:1px solid #e4e4ff;border-radius:30px;padding:6px 14px;font-size:11px;font-weight:500;color:#475569;cursor:pointer;font-family:'Poppins',sans-serif;transition:all .2s;}
+.tb:hover{color:#7065f0;border-color:#8170f7;}
+.tb.active{background:#7065f0;color:#fff;border-color:#7065f0;font-weight:600;}
+.tp{display:none;}.tp.active{display:block;}
+.card{background:#fff;border-radius:16px;padding:16px 18px;box-shadow:0 4px 15px rgba(43,52,103,.04);margin-bottom:12px;}
+.card h3{font-size:13px;font-weight:700;color:#2b3467;margin-bottom:12px;}
+.tw{overflow-x:auto;border-radius:10px;border:1px solid #e4e4ff;margin-bottom:4px;}
+table{border-collapse:collapse;width:100%;font-size:11px;}
+th{background:#f5f5ff;color:#2b3467;font-weight:600;padding:6px 7px;text-align:center;white-space:nowrap;}
+td{padding:5px 6px;text-align:center;color:#475569;border-bottom:1px solid #f0f0ff;}
+tr:last-child td{border-bottom:none;}
+.cz{background:#7065f0!important;color:#fff!important;font-weight:700;}
+.cb{background:#2b3467!important;color:#fff!important;font-weight:700;}
+.cr,.cc{background:#e4e4ff!important;color:#2b3467!important;}
+.si{margin-bottom:7px;border-radius:12px;overflow:hidden;border:1px solid #e4e4ff;}
+.stog{width:100%;background:#f5f5ff;border:none;padding:10px 13px;font-family:'Poppins',sans-serif;font-size:11px;font-weight:600;color:#2b3467;text-align:left;cursor:pointer;display:flex;justify-content:space-between;}
+.stog:hover{background:#ebebff;}
+.scon{display:none;padding:12px 13px;background:#fff;}
+.ib{background:#f5f5ff;border-left:4px solid #7065f0;border-radius:8px;padding:9px 12px;margin-bottom:10px;font-size:11px;line-height:1.7;}
+.br {background:#7065f0;color:#fff;border-radius:20px;padding:2px 9px;font-size:10px;font-weight:600;margin:2px;display:inline-block;}
+.bc {background:#64748b;color:#fff;border-radius:20px;padding:2px 9px;font-size:10px;font-weight:600;margin:2px;display:inline-block;}
+.rbox{border:2px dashed #8170f7;border-radius:14px;padding:14px 16px;margin-top:12px;}
+.rbox h4{color:#7065f0;font-size:13px;margin-bottom:7px;}
+.rbox p{font-size:12px;line-height:1.8;color:#2b3467;}
+.ok{background:#e8e7ff;border-left:4px solid #7065f0;border-radius:10px;padding:11px 14px;margin-bottom:14px;font-size:12px;color:#2b3467;}
+.step-box{background:#ffffff;border-left:5px solid #7065f0;padding:18px 22px;border-radius:12px;margin:15px 0;color:#2b3467;box-shadow:0 4px 15px rgba(43,52,103,0.02);line-height:1.6;font-size:14px;}
+.step-title{color:#7065f0;font-weight:600;font-size:15px;margin-bottom:8px;}
+img{max-width:100%;}
+
+/* Custom styling khusus box grid input manual agar mirip Streamlit */
+.colab-numeric-input input {
+    background-color: #f5f5ff !important;
+    border: 1px solid #e4e4ff !important;
+    border-radius: 6px !important;
+    color: #2b3467 !important;
+    font-family: 'Poppins', sans-serif !important;
+    font-size: 11px !important;
+    text-align: center !important;
+    padding: 2px !important;
+}
+</style>
+<script>
+function sTab(id,btn){
+  document.querySelectorAll('.tp').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tb').forEach(b=>b.classList.remove('active'));
+  document.getElementById(id).classList.add('active');btn.classList.add('active');
+}
+function tog(b){
+  var c=b.nextElementSibling,a=b.querySelector('.ar'),o=c.style.display==='block';
+  c.style.display=o?'none':'block';a.textContent=o?'▼':'▲';
+}
+</script>
+"""
+
+def parse_manual_matrix(text_input, n):
+    try:
+        lines = [line.strip() for line in text_input.strip().split('\n') if line.strip()]
+        matrix = []
+        for line in lines[:n]:
+            row = [float(val) for val in line.replace(',', ' ').split()[:n]]
+            while len(row) < n: row.append(0.0)
+            matrix.append(row)
+        while len(matrix) < n: matrix.append([0.0]*n)
+        return matrix
+    except: return [[0.0]*n for _ in range(n)]
+
+def build_html(n, mode, metode, manual_matrix_data=None):
+    t_names=[f"T{i+1}-{nama_teknisi[i]}" if i<10 else f"T{i+1}" for i in range(n)]
+    l_names=[nama_lab[i] if i<10 else f"P{i+1}" for i in range(n)]
+
+    if metode=="Generate Random":
+        matrix=[[random.randint(10,99) for _ in range(n)] for _ in range(n)]
+    elif metode=="Input Manual" and manual_matrix_data is not None:
+        matrix = manual_matrix_data
+    else:
+        if n<=10: matrix=[row[:n] for row in matriks_default[:n]]
+        else:
+            matrix=[row[:] for row in matriks_default]
+            for i in range(10,n): matrix.append([random.randint(10,99) for _ in range(10)])
+            for i in range(n):
+                for _ in range(10,n): matrix[i].append(random.randint(10,99))
+
+    steps,asn,total,orig=hungarian(matrix,mode)
+    asn=assign(np.array(steps[-1]["matriks"]),n)
+    total=sum(orig[r][c] for r,c in asn)
+    fakt='{:,}'.format(math.factorial(n))
+
+    th="".join(f"<th>{l_names[j]}</th>" for j in range(n))
+    tb="".join(f"<tr><th>{t_names[i]}</th>"+"".join(f"<td>{int(orig[i][j])}</td>" for j in range(n))+"</tr>" for i in range(n))
+
+    sh=""
+    for idx,s in enumerate(steps):
+        mat=np.array(s['matriks'])
+        cr=s.get('covered_rows',[]); cc=s.get('covered_cols',[])
+        ket=s['keterangan'].replace('\n','<br>')
+        badges="".join(f'<span class="br">T{r+1}</span>' for r in sorted(cr)) + "".join(f'<span class="bc">P{c+1}</span>' for c in sorted(cc))
+        bdiv=f'<div style="margin:7px 0;">{badges}</div>' if badges else ""
+        sth="".join(f"<th>{'★' if j in cc else ''}P{j+1}</th>" for j in range(n))
+        sr=""
+        for i in range(n):
+            cells=""
+            for j in range(n):
+                v=int(mat[i][j])
+                if v==0: cells+=f"<td class='cz'>{v}</td>"
+                elif i in cr and j in cc: cells+=f"<td class='cb'>{v}</td>"
+                elif i in cr: cells+=f"<td class='cr'>{v}</td>"
+                elif j in cc: cells+=f"<td class='cc'>{v}</td>"
+                else: cells+=f"<td>{v}</td>"
+            sr+=f"<tr><th>{'▶' if i in cr else ''}T{i+1}</th>{cells}</tr>"
+
+        grafik_html = ""
+        if (cr or cc) and "Line Covering" in s['judul']:
+            img_lc_b64 = line_cover_b64(mat, cr, cc, f"Visualisasi Garis — {s['judul']}", n)
+            grafik_html = f'<div style="margin-top:10px; text-align:center;"><img src="data:image/png;base64,{img_lc_b64}" style="max-width:530px; border-radius:8px; border:1px solid #e4e4ff;"/></div>'
+
+        ah=""
+        if 'assignment' in s:
+            ah="<div style='margin-top:8px;font-size:11px;'><b>Pasangan Penugasan Terpilih:</b><ul>" + "".join(f"<li>{t_names[r]} → {l_names[c]}</li>" for r,c in s['assignment']) + "</ul></div>"
+
+        ic="✔" if "Optimal" in s['judul'] else "›"
+        op='style="display:block"' if idx==0 else ""
+        ar="▲" if idx==0 else "▼"
+        sh+=f"""<div class="si"><button class="stog" onclick="tog(this)">{ic} {s['judul']}<span class="ar">{ar}</span></button><div class="scon" {op}><div class="ib"><b>📝 Keterangan:</b><br>{ket}</div>{bdiv}<div class="tw"><table><thead><tr><th></th>{sth}</tr></thead><tbody>{sr}</tbody></table></div>{grafik_html}{ah}</div></div>"""
+
+    hr="".join(f"<tr><td>{no+1}</td><td><b>{t_names[r]}</b></td><td>{l_names[c]}</td><td><b style='color:#7065f0'>{int(orig[r][c])}</b></td></tr>" for no,(r,c) in enumerate(asn))
+    hm=heatmap_b64(orig,asn,n)
+    ml=mode.title()
+    mt="Data Studi Kasus (Default)" if metode=="Data Studi Kasus (Default)" else "Generate Random" if metode=="Generate Random" else "Input Manual"
+
+    return f"""{CSS}<div class="app">
+<div class="ok">✅ <b>Selesai!</b> Solusi optimal ditemukan dalam <b>{len(steps)} langkah</b>.</div>
+<div class="mrow">
+  <div class="mc"><div class="mv">{n}×{n}</div><div class="ml">Ukuran Matriks</div></div>
+  <div class="mc"><div class="mv">{total:.0f}</div><div class="ml">Total Menit Min.</div></div>
+  <div class="mc"><div class="mv">{total/60:.1f}</div><div class="ml">Total Jam</div></div>
+  <div class="mc"><div class="mv">{len(steps)}</div><div class="ml">Langkah</div></div>
+  <div class="mc"><div class="mv" style="font-size:12px">{fakt}</div><div class="ml">Kombinasi (n!)</div></div>
+</div>
+<div class="tabs">
+  <button class="tb active" onclick="sTab('t1',this)"> Matriks Input</button>
+  <button class="tb" onclick="sTab('t2',this)"> Langkah Per Langkah</button>
+  <button class="tb" onclick="sTab('t3',this)"> Hasil Akhir</button>
+  <button class="tb" onclick="sTab('t4',this)"> Visualisasi</button>
+</div>
+<div id="t1" class="tp active"><div class="card">
+  <h3>Matriks Waktu Perbaikan — {n}×{n} | Mode: {ml} | Metode: {mt}</h3>
+  <div class="tw"><table><thead><tr><th>Teknisi/Lab</th>{th}</tr></thead><tbody>{tb}</tbody></table></div>
+  <div class="step-box"><div class="step-title" style="display:flex; align-items:center; gap:8px; margin-bottom:10px;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#7065f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>Keterangan</div>Nilai pada matriks menunjukkan estimasi waktu perbaikan (dalam satuan menit) ketika teknisi (T) ditugaskan ke laboratorium (L) terkait.</div>
+</div></div>
+<div id="t2" class="tp"><div class="card"><h3>Proses Hungarian Algorithm — Langkah Per Langkah</h3>{sh}</div></div>
+<div id="t3" class="tp"><div class="card">
+  <h3>Hasil Akhir Penugasan Optimal</h3>
+  <div class="tw"><table><thead><tr><th>No</th><th>Teknisi</th><th>Laboratorium</th><th>Waktu (menit)</th></tr></thead><tbody>{hr}</tbody></table></div>
+  <div class="rbox"><h4>Kesimpulan Optimasi</h4>
+  <p style="margin-bottom:0; color:#2b3467;">
+    Melalui penerapan sistem komputerisasi berbasis <b>Hungarian Algorithm</b> dengan visualisasi tema pastel modern, parameter penugasan terbaik berhasil dirumuskan secara presisi untuk <b>{n} teknisi</b> ke <b>{n} laboratorium</b>.<br><br>
+    Akumulasi durasi perbaikan paling minimum yang mampu dicapai adalah sebesar <b style="color:#7065f0;">{total:.0f} menit ({total/60:.1f} jam)</b>.<br><br>
+    Sistem berhasil mereduksi ruang pencarian keputusan dan menemukan titik temu optimal hanya dalam <b>{len(steps)} langkah</b> terstruktur dari total kemungkinan kombinasi faktorial sebanyak <b>{fakt}</b> alternatif.
+  </p></div>
+</div></div>
+<div id="t4" class="tp"><div class="card">
+  <h3>Visualisasi Heatmap Penugasan</h3>
+  <img src="data:image/png;base64,{hm}" style="width:100%;border-radius:12px;"/>
+  <p style="font-size:11px;color:#64748b;margin-top:7px;">Matriks visualisasi menggunakan skema warna terintegrasi sesuai dengan <i>soft pastel custom palette</i>.</p>
+</div></div>
+</div>"""
+
+# ============================================================
+# INTERFAS TAMPILAN UTAMA & PANEL DYNAMIC GRID INPUT
+# ============================================================
+slider_n = widgets.IntSlider(value=10, min=8, max=20, step=1, description='', continuous_update=False, layout=widgets.Layout(width='210px'))
+label_n = widgets.HTML(value='<span style="background:#7065f0;color:#fff;border-radius:8px;padding:2px 14px;font-size:15px;font-weight:700;font-family:Poppins,sans-serif;">10</span>')
+
+dd_mode = widgets.Dropdown(options=[('Minimasi','minimasi'),('Maksimasi','maksimasi')], value='minimasi', layout=widgets.Layout(width='215px'))
+dd_met = widgets.Dropdown(options=[('Data Studi Kasus (Default)','Data Studi Kasus (Default)'),('Generate Random','Generate Random'),('Input Manual','Input Manual')], value='Data Studi Kasus (Default)', layout=widgets.Layout(width='215px'))
+
+grid_container = widgets.VBox(layout=widgets.Layout(margin='10px 0 0 0'))
+manual_label = widgets.HTML(value='<div style="font-size:11px;font-weight:600;color:#64748b;margin-top:10px;font-family:Poppins,sans-serif;display:none;">✏️ Input Manual Matriks ($n \\times n$):</div>')
+
+dict_widgets_grid = {}
+
+def regenerasi_grid_input(n):
+    dict_widgets_grid.clear()
+    list_widgets = []
+
+    for i in range(n):
+        for j in range(n):
+            val_awal = matriks_default[i][j] if (i < 10 and j < 10) else 0
+            w = widgets.IntText(
+                value=val_awal,
+                layout=widgets.Layout(width='45px', height='28px', margin='1px'),
+            )
+            w.add_class('colab-numeric-input')
+            dict_widgets_grid[(i, j)] = w
+            list_widgets.append(w)
+
+    grid_box = widgets.GridBox(
+        list_widgets,
+        layout=widgets.Layout(
+            grid_template_columns=f"repeat({n}, 46px)",
+            max_height='220px',
+            overflow_y='auto',
+            overflow_x='auto',
+            padding='4px',
+            background_color='#fcfcfd',
+            border='1px solid #e4e4ff',
+            border_radius='8px'
+        )
+    )
+    grid_container.children = [grid_box]
+
+def on_slider(change):
+    n_baru = change["new"]
+    label_n.value = f'<span style="background:#7065f0;color:#fff;border-radius:8px;padding:2px 14px;font-size:15px;font-weight:700;font-family:Poppins,sans-serif;">{n_baru}</span>'
+    if dd_met.value == 'Input Manual':
+        regenerasi_grid_input(n_baru)
+    update_info()
+
+slider_n.observe(on_slider, names='value')
+
+info_box = widgets.HTML()
+def update_info(*_):
+    n  = slider_n.value
+    ml = 'Minimasi' if dd_mode.value=='minimasi' else 'Maksimasi'
+    mt = dd_met.value
+
+    # PERBAIKAN LOGIKA: Deteksi murni string 'Input Manual' sesuai dropdown bawaan
+    if dd_met.value == 'Input Manual':
+        manual_label.layout.display = 'block'
+        grid_container.layout.display = 'block'
+        if not dict_widgets_grid or (int(math.sqrt(len(dict_widgets_grid))) != n):
+            regenerasi_grid_input(n)
+    else:
+        manual_label.layout.display = 'none'
+        grid_container.layout.display = 'none'
+
+    try: fk = '{:,}'.format(math.factorial(n))
+    except: fk = '—'
+    info_box.value = f"""<div style="background:#f5f5ff;border:1px solid #e4e4ff;border-radius:12px;padding:13px;font-size:12px;line-height:1.9;color:#2b3467;font-family:'Poppins',sans-serif;margin-top:6px;"><b style="color:#7065f0;"> Informasi</b><br><b>Ukuran:</b> {n} × {n}<br><b>Mode:</b> {ml}<br><b>Metode:</b> {mt}<br><b>Total Kombinasi:</b> {fk}</div>"""
+
+dd_mode.observe(update_info,'value')
+dd_met.observe(update_info,'value')
+update_info()
+
+btn = widgets.Button(description='▶   JALANKAN ALGORITMA', layout=widgets.Layout(width='215px', height='44px'))
+btn.style.button_color = '#7065f0'; btn.style.font_weight = '700'
+out = widgets.Output()
+
+def label(txt): return widgets.HTML(f'<div style="font-size:11px;font-weight:600;color:#64748b;margin:12px 0 3px;font-family:Poppins,sans-serif;">{txt}</div>')
+
+sidebar = widgets.VBox([
+    widgets.HTML("""<div style="font-family:'Poppins',sans-serif;font-size:15px;font-weight:700;color:#2b3467;padding-bottom:12px;border-bottom:1px solid #e4e4ff;margin-bottom:4px;"> Pengaturan Sistem</div>"""),
+    label('Ukuran Matriks (n × n)'), widgets.HBox([slider_n]),
+    widgets.HBox([widgets.HTML('<span style="font-size:10px;color:#94a3b8;font-family:Poppins,sans-serif;">8</span>'), label_n, widgets.HTML('<span style="font-size:10px;color:#94a3b8;font-family:Poppins,sans-serif;">20</span>')], layout=widgets.Layout(justify_content='space-between',align_items='center')),
+    label('Mode Optimasi'), dd_mode, label('Metode Input Data'), dd_met, manual_label, grid_container, info_box, btn,
+], layout=widgets.Layout(width='255px', min_width='255px', background='white', border='solid 1px #e4e4ff', border_radius='18px', padding='18px 16px'))
+
+welcome_html = widgets.HTML("""
+<div style="font-family:'Poppins',sans-serif;max-width:820px;">
+  <div class="mheader">
+    <h1>Sistem Optimasi Penugasan Teknisi IT</h1>
+    <p>Aplikasi Komputasi Manajemen Berbasis Berkas Hungarian Algorithm | Kelompok 5</p>
+  </div>
+  <div style="display:flex;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
+    <div style="background:#fff;border-radius:14px;padding:16px 13px;flex:1;min-width:120px;box-shadow:0 4px 15px rgba(43,52,103,.04);text-align:center;">
+      <div style="font-size:13px;font-weight:600;color:#2b3467;margin:8px 0 5px;"> Hungarian Algorithm</div>
+      <div style="font-size:11px;color:#64748b;">Metode optimasi klasik untuk Assignment Problem secara efisien.</div>
+    </div>
+    <div style="background:#fff;border-radius:14px;padding:16px 13px;flex:1;min-width:120px;box-shadow:0 4px 15px rgba(43,52,103,.04);text-align:center;">
+      <div style="font-size:13px;font-weight:600;color:#2b3467;margin:8px 0 5px;"> Step by Step</div>
+      <div style="font-size:11px;color:#64748b;">Setiap tahapan transformasi matriks disajikan secara rinci.</div>
+    </div>
+    <div style="background:#fff;border-radius:14px;padding:16px 13px;flex:1;min-width:120px;box-shadow:0 4px 15px rgba(43,52,103,.04);text-align:center;">
+      <div style="font-size:13px;font-weight:600;color:#2b3467;margin:8px 0 5px;"> Hasil Optimal</div>
+      <div style="font-size:11px;color:#64748b;">Menemukan kombinasi penugasan terbaik dari kemungkinan opsi.</div>
+    </div>
+  </div>
+  <div class="step-box"><div class="step-title" style="display:flex;align-items:center;gap:6px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7065f0" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>Cara Penggunaan</div>1. Atur ukuran matriks pada panel pengaturan di sidebar.<br>2. Tentukan mode optimasi (Minimasi atau Maksimasi).<br>3. Tentukan metode masukan data yang diinginkan.<br>4. Jika menggunakan opsi <b>Input Manual</b>, isi nilai sel matriks pada susunan grid kotak di bawah menu dropdown.<br>5. Tekan tombol JALANKAN ALGORITMA untuk memproses data.</div>
+</div>""")
+
+content_area = widgets.VBox([welcome_html, out], layout=widgets.Layout(flex='1', min_width='0'))
+main_layout = widgets.HBox([sidebar, content_area], layout=widgets.Layout(gap='20px', align_items='flex-start', background='#e4e4ff', padding='20px'))
+
+def on_click(b):
+    n, mode, metode = slider_n.value, dd_mode.value, dd_met.value
+
+    matrix_manual_parsed = None
+    if metode == "Input Manual":
+        matrix_manual_parsed = []
+        for i in range(n):
+            row_data = []
+            for j in range(n):
+                val_cell = dict_widgets_grid.get((i, j)).value
+                row_data.append(float(val_cell))
+            matrix_manual_parsed.append(row_data)
+
+    welcome_html.layout.display = 'none'; btn.disabled = True; btn.description = '⏳ Memproses...'
+    with out:
+        clear_output(wait=True)
+        display(HTML(f"""<div style="text-align:center;padding:50px 20px;background:#fff;border-radius:16px;box-shadow:0 4px 15px rgba(43,52,103,.04);font-family:'Poppins',sans-serif;"><div style="font-size:13px;color:#7065f0;font-weight:600;margin-bottom:6px;">Menjalankan Hungarian Algorithm...</div><div style="font-size:11px;color:#94a3b8;">Sedang menghitung & memplot grafik matriks {n}×{n}</div></div>"""))
+
+    hasil = build_html(n, mode, metode, matrix_manual_parsed)
+    with out: clear_output(wait=True); display(HTML(hasil))
+    btn.disabled = False; btn.description = '▶   JALANKAN ALGORITMA'
+
+btn.on_click(on_click)
+display(main_layout)
